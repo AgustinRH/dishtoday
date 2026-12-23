@@ -1,0 +1,9 @@
+# Optional local override. Builds the API on the developer machine.
+# Do not use this file on the VPS.
+services:
+  api:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    pull_policy: build
+    image: dishtoday-api:local

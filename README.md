@@ -85,12 +85,12 @@ The compose file joins an external Docker network named `web_proxy` (used in pro
 docker network create web_proxy
 cd infra
 cp .env.example .env   # edit secrets
-docker compose --env-file .env up --build
+docker compose -f docker-compose.yml -f docker-compose.local.yml --env-file .env up --build
 ```
 
 Caddy publishes the API at **http://localhost:3010**. Health check: `GET /health`.
 
-The `web` container serves a pre-built Flutter app from `mobile/build/web` and does not expose a host port. For local work, run the Flutter client separately (see below).
+The production compose file pulls `dishtoday-web` from GHCR and does not expose a host port. For local UI work, run the Flutter client separately (see below). The VPS must use `docker-compose.yml` alone, with no `--build`.
 
 ### API without Docker (SQLite)
 
@@ -142,26 +142,19 @@ Android and iOS still need `google-services.json` and `GoogleService-Info.plist`
 
 ## Deploy
 
-Production runs from `infra/docker-compose.yml` on a VPS: PostgreSQL, Redis, Typesense and the API, with the Flutter web build served by nginx. TLS is terminated by Nginx Proxy Manager and Let's Encrypt. Caddy on port 3010 is only a host-local proxy to the API.
+Production runs from `infra/docker-compose.yml` on a VPS: PostgreSQL, Redis, Typesense, the API image and the web image. TLS is terminated by Nginx Proxy Manager and Let's Encrypt. Caddy on `127.0.0.1:3010` is only a host-local proxy to the API.
 
-1. Copy [`infra/.env.example`](infra/.env.example) to `infra/.env` (and [`.env.example`](.env.example) for local API work). Fill in production values (`DEV_AUTH=false`, Firebase, `PUBLIC_BASE_URL`, Postgres, and so on). Do not commit `*.env`.
-2. Build the web client (example using the official Flutter image; see [mobile/README.md](mobile/README.md)):
+Images are built in GitHub Actions and published to GHCR. The VPS pulls them; it does not run `flutter build web` or `docker compose up --build`.
 
-   ```bash
-   cd mobile
-   docker run --rm -v "$PWD":/work -w /work -e PUB_CACHE=/work/.pub-cache \
-     ghcr.io/cirruslabs/flutter:stable \
-     bash -c 'git config --global --add safe.directory "*" && flutter pub get && flutter build web --release --dart-define=API_BASE_URL=https://api.dishtoday.eu --dart-define=USE_DEV_AUTH=false'
-   ```
-
-3. Recreate the stack:
+1. Copy [`infra/.env.example`](infra/.env.example) to `infra/.env` (and [`.env.example`](.env.example) for local API work). Fill in production values (`DEV_AUTH=false`, Firebase, `PUBLIC_BASE_URL=https://api.dishtoday.eu`, Postgres, and so on). Do not commit `*.env`.
+2. Set the public Firebase web values as GitHub Actions variables (`FIREBASE_WEB_*`) and run the **Publish images** workflow.
+3. On the VPS:
 
    ```bash
    cd infra
-   docker compose --env-file .env up -d --build
+   docker compose --env-file .env pull
+   docker compose --env-file .env up -d
    ```
-
-If `mobile/build/web` was deleted and rebuilt, recreate the `web` container so nginx does not keep an old mount (`--force-recreate --no-deps web`).
 
 Day-to-day operations (Spanish): [OPERACION.md](OPERACION.md).
 

@@ -1,3 +1,5 @@
+# Local reverse proxy for the API. TLS for dishtoday.eu and api.dishtoday.eu
+# is terminated by Nginx Proxy Manager, which reaches the containers on web_proxy.
 :80 {
 	encode gzip
 	reverse_proxy api:3000

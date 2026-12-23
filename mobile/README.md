@@ -16,16 +16,15 @@ flutter run --dart-define=API_BASE_URL=http://localhost:3010 --dart-define=USE_D
 
 Emulador Android contra una API en el host: `--dart-define=API_BASE_URL=http://10.0.2.2:3010`.
 
-La web pública se compila así:
+La web pública se compila en GitHub Actions, no en el VPS:
 
 ```bash
-docker run --rm -v "$PWD":/work -w /work -e PUB_CACHE=/work/.pub-cache \
-  ghcr.io/cirruslabs/flutter:stable \
-  bash -c 'git config --global --add safe.directory "*" && flutter pub get && flutter build web --release --dart-define=API_BASE_URL=https://api.dishtoday.eu --dart-define=USE_DEV_AUTH=false'
-rm -rf .pub-cache
+flutter build web --release \
+  --dart-define=API_BASE_URL=https://api.dishtoday.eu \
+  --dart-define=USE_DEV_AUTH=false
 ```
 
-`build/web` no se versiona.
+`build/web` no se versiona. La imagen publicada es `ghcr.io/agustinrh/dishtoday-web`.
 
 ### Firebase
 

@@ -1,0 +1,117 @@
+name: Publish images
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  API_IMAGE: ghcr.io/agustinrh/dishtoday-api
+  WEB_IMAGE: ghcr.io/agustinrh/dishtoday-web
+
+jobs:
+  api:
+    name: API image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.API_IMAGE }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,prefix=
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: backend
+          file: backend/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  web:
+    name: Web image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # Same SDK pin as CI. The Flutter compile stays on the GitHub runner.
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.47.9"
+          channel: stable
+          cache: true
+
+      - name: Build Flutter web
+        working-directory: mobile
+        env:
+          API_BASE_URL: ${{ vars.DISHTODAY_API_BASE_URL || 'https://api.dishtoday.eu' }}
+          FIREBASE_API_KEY: ${{ vars.FIREBASE_WEB_API_KEY }}
+          FIREBASE_AUTH_DOMAIN: ${{ vars.FIREBASE_WEB_AUTH_DOMAIN }}
+          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_WEB_PROJECT_ID }}
+          FIREBASE_STORAGE_BUCKET: ${{ vars.FIREBASE_WEB_STORAGE_BUCKET }}
+          FIREBASE_MESSAGING_SENDER_ID: ${{ vars.FIREBASE_WEB_MESSAGING_SENDER_ID }}
+          FIREBASE_APP_ID: ${{ vars.FIREBASE_WEB_APP_ID }}
+          FIREBASE_MEASUREMENT_ID: ${{ vars.FIREBASE_WEB_MEASUREMENT_ID }}
+        run: |
+          set -euo pipefail
+          flutter pub get
+          args=(
+            --release
+            --dart-define="API_BASE_URL=${API_BASE_URL}"
+            --dart-define=USE_DEV_AUTH=false
+          )
+          if [ -n "${FIREBASE_API_KEY}" ]; then
+            args+=(
+              --dart-define="FIREBASE_API_KEY=${FIREBASE_API_KEY}"
+              --dart-define="FIREBASE_AUTH_DOMAIN=${FIREBASE_AUTH_DOMAIN}"
+              --dart-define="FIREBASE_PROJECT_ID=${FIREBASE_PROJECT_ID}"
+              --dart-define="FIREBASE_STORAGE_BUCKET=${FIREBASE_STORAGE_BUCKET}"
+              --dart-define="FIREBASE_MESSAGING_SENDER_ID=${FIREBASE_MESSAGING_SENDER_ID}"
+              --dart-define="FIREBASE_APP_ID=${FIREBASE_APP_ID}"
+              --dart-define="FIREBASE_MEASUREMENT_ID=${FIREBASE_MEASUREMENT_ID}"
+            )
+          else
+            echo "FIREBASE_WEB_API_KEY is unset; the web build keeps placeholder Firebase options."
+          fi
+          flutter build web "${args[@]}"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.WEB_IMAGE }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,prefix=
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: mobile
+          file: mobile/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}

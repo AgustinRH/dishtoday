@@ -51,18 +51,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Build every Dockerfile
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.47.9"
+          channel: stable
+          cache: true
+      - name: Build API image
+        run: docker build -f backend/Dockerfile -t ci-api backend
+      - name: Build web runtime image
+        working-directory: mobile
         run: |
-          set -euo pipefail
-          mapfile -t files < <(find . -name 'Dockerfile' -o -name 'Dockerfile.*' | grep -v node_modules || true)
-          if [ ${#files[@]} -eq 0 ]; then
-            echo "No Dockerfiles found"
-            exit 1
-          fi
-          for f in "${files[@]}"; do
-            dir=$(dirname "$f")
-            tag="ci-$(basename "$dir" | tr '[:upper:]' '[:lower:]')"
-            echo "::group::docker build -f $f ($tag)"
-            docker build -f "$f" -t "$tag" "$dir"
-            echo "::endgroup::"
-          done
+          flutter pub get
+          flutter build web --release \
+            --dart-define=API_BASE_URL=https://api.dishtoday.eu \
+            --dart-define=USE_DEV_AUTH=false
+          docker build -f Dockerfile -t ci-web .

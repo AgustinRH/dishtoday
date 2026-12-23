@@ -4,9 +4,7 @@ Fecha de este corte: **1 octubre 2026**. VPS de laboratorio. Host de ejemplo: `<
 
 La **API del MVP ya está levantada y persistente** (`restart: unless-stopped`). Este archivo ya no es “cómo clonar”; es **qué queda por hacer**.
 
-> **Ojo al volver a clonar el repo en el VPS.** Dos cosas viven fuera de git y se pierden si borras la carpeta:
-> `/path/to/app/infra/.env` (secretos) y `mobile/build/web` (la UI compilada que sirve `dishtoday-web`).
-> Cómo regenerarlas: [sección 5](#5-si-algo-se-cae).
+> **Ojo al volver a clonar el repo en el VPS.** `/path/to/app/infra/.env` vive fuera de git y se pierde si borras la carpeta. La UI web ya no se compila en el VPS: sale de la imagen `ghcr.io/agustinrh/dishtoday-web`.
 
 ---
 
@@ -44,7 +42,7 @@ Usuario demo: `demo@dishtoday.app` (auth de desarrollo; `DEV_AUTH=true`). En pro
 
 ### Puertos en este VPS
 
-**80/443** los usa Nginx Proxy Manager. DishToday entra por el vhost propio, no como Proxy Host. Caddy sigue en **3010** solo en la red local del servidor.
+**80/443** los usa Nginx Proxy Manager. DishToday entra por el vhost propio, no como Proxy Host. Caddy escucha solo en `127.0.0.1:3010`.
 
 ```bash
 cd /path/to/app/infra
@@ -59,7 +57,7 @@ docker compose --env-file .env logs -f api
 | Servicio | Contenedor | Acceso |
 | --- | --- | --- |
 | API NestJS | `dishtoday-api` | público `:3010` y `web_proxy` (NPM) |
-| UI web Flutter | `dishtoday-web` | nginx sirviendo `mobile/build/web`, vía NPM en los dominios de DishToday |
+| UI web Flutter | `dishtoday-web` | imagen GHCR con nginx, vía NPM en `dishtoday.eu` |
 | Caddy | `dishtoday-caddy` | `0.0.0.0:3010` → API `:3000` |
 | PostgreSQL 16 | `dishtoday-postgres` | solo `127.0.0.1:5432` |
 | Redis 7 | `dishtoday-redis` | solo `127.0.0.1:6379` |
@@ -75,7 +73,8 @@ docker compose --env-file .env logs -f api
 cd /path/to/app/infra
 docker compose --env-file .env ps
 docker compose --env-file .env logs -f api
-docker compose --env-file .env up -d --build
+docker compose --env-file .env pull
+docker compose --env-file .env up -d
 ```
 
 ---
@@ -100,14 +99,7 @@ Cuando `dig +short A dishtoday.es` devuelva `<SERVER_IP>`: ampliar el certificad
 
 ### 2. App Flutter
 
-```bash
-cd /path/to/app/mobile
-docker run --rm -v "$PWD":/work -w /work -e PUB_CACHE=/work/.pub-cache \
-  ghcr.io/cirruslabs/flutter:stable \
-  bash -c 'git config --global --add safe.directory "*" && flutter pub get && flutter build web --release --dart-define=API_BASE_URL=https://api.dishtoday.eu --dart-define=USE_DEV_AUTH=false'
-rm -rf .pub-cache
-cd ../infra && docker compose --env-file .env up -d --force-recreate --no-deps web
-```
+La web se compila en GitHub Actions (`Publish images`) y se publica en `ghcr.io/agustinrh/dishtoday-web`. En el VPS solo se hace pull. No ejecutes `flutter build web` ni `docker compose up --build` en este servidor.
 
 Móvil:
 

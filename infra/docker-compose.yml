@@ -1,8 +1,12 @@
+# Production on the VPS: pull prebuilt images. Do not add `build:` here.
+# Flutter and Nest are compiled in GitHub Actions and published to GHCR.
 services:
   postgres:
     image: postgres:16-alpine
     container_name: dishtoday-postgres
     restart: unless-stopped
+    mem_limit: 384m
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=40"]
     env_file:
       - .env
     environment:
@@ -18,11 +22,15 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    networks:
+      - default
 
   redis:
     image: redis:7-alpine
     container_name: dishtoday-redis
     restart: unless-stopped
+    mem_limit: 128m
+    command: ["redis-server", "--maxmemory", "96mb", "--maxmemory-policy", "allkeys-lru"]
     ports:
       - "127.0.0.1:6379:6379"
     volumes:
@@ -32,11 +40,14 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    networks:
+      - default
 
   typesense:
     image: typesense/typesense:27.1
     container_name: dishtoday-typesense
     restart: unless-stopped
+    mem_limit: 512m
     env_file:
       - .env
     command: "--data-dir /data --api-key=${TYPESENSE_API_KEY} --enable-cors"
@@ -47,17 +58,20 @@ services:
       - typesense_data:/data
     ports:
       - "127.0.0.1:8108:8108"
+    networks:
+      - default
 
   api:
-    build:
-      context: ../backend
-      dockerfile: Dockerfile
+    image: ghcr.io/agustinrh/dishtoday-api:${DISHTODAY_TAG:-latest}
     container_name: dishtoday-api
     restart: unless-stopped
+    mem_limit: 384m
+    pull_policy: always
     env_file:
       - .env
     environment:
       NODE_ENV: production
+      NODE_OPTIONS: --max-old-space-size=288
       DB_TYPE: postgres
       DATABASE_URL: ${DATABASE_URL}
       REDIS_URL: redis://redis:6379
@@ -83,31 +97,33 @@ services:
       - web_proxy
 
   web:
-    image: nginx:alpine
+    image: ghcr.io/agustinrh/dishtoday-web:${DISHTODAY_TAG:-latest}
     container_name: dishtoday-web
     restart: unless-stopped
-    volumes:
-      - ../mobile/build/web:/usr/share/nginx/html:ro
-      - ./web-nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    mem_limit: 64m
+    pull_policy: always
     expose:
       - "80"
     networks:
-      - default
       - web_proxy
 
   caddy:
     image: caddy:2-alpine
     container_name: dishtoday-caddy
     restart: unless-stopped
+    mem_limit: 64m
     depends_on:
       - api
     ports:
-      # 80/443: reverse proxy on the host
-      - "3010:80"
+      # Host-local API proxy only. Public HTTPS for dishtoday.eu and
+      # api.dishtoday.eu stays on Nginx Proxy Manager (ports 80/443).
+      - "127.0.0.1:3010:80"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    networks:
+      - default
 
 volumes:
   postgres_data:
@@ -118,5 +134,6 @@ volumes:
   caddy_config:
 
 networks:
+  default:
   web_proxy:
     external: true
