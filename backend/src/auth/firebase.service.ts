@@ -1,11 +1,6 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import {
-  applicationDefault,
-  cert,
-  getApps,
-  initializeApp,
-} from 'firebase-admin/app';
+import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 
 @Injectable()
@@ -22,9 +17,14 @@ export class FirebaseService implements OnModuleInit {
       return;
     }
     const raw = this.config.get<string>('FIREBASE_SERVICE_ACCOUNT');
-    const credential = raw ? cert(JSON.parse(raw)) : applicationDefault();
     if (!getApps().length) {
-      initializeApp({ credential, projectId });
+      // Token checks only need the project id and Google's public keys.
+      // A service account is required for admin calls such as deleting a user.
+      if (raw) {
+        initializeApp({ credential: cert(JSON.parse(raw)), projectId });
+      } else {
+        initializeApp({ projectId });
+      }
     }
     this.ready = true;
     this.logger.log(`Firebase Admin initialized for ${projectId}`);
